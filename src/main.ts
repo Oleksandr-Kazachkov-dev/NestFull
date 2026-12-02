@@ -1,5 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { ConfigService } from '@nestjs/config';
+import { jwtSecret } from './auth/session-token';
 import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { BooksModule } from './books/books.module';
@@ -14,9 +16,11 @@ async function bootstrap() {
     rawBody: true,
   });
 
+  jwtSecret(app.get(ConfigService));
+
   const options = new DocumentBuilder()
-    .setTitle('Users/Books')
-    .setDescription('The users API description')
+    .setTitle('NestFull API')
+    .setDescription('User accounts and a book catalog')
     .setVersion('2.0')
     .addBearerAuth({ in: 'header', type: 'http' })
     .addTag('users/books')
@@ -29,7 +33,7 @@ async function bootstrap() {
   SwaggerModule.setup('api/usersBooks', app, userDocument);
 
   app.useGlobalFilters(new HttpExceptionFilter());
-  app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
 
   await app.listen(PORT, () => console.log(`Server started on port ${PORT}`));
 }

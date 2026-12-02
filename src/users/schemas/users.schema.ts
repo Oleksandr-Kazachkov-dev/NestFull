@@ -9,17 +9,17 @@ export class User {
   @Prop({ required: true, unique: true })
     email: string;
 
-  @Prop({ required: true })
+  @Prop({ required: true, select: false })
     password: string;
 
-  @Prop({ default: ' ' })
+  @Prop({ select: false })
     accessToken:string;
 
-  @Prop({ default: ' ' })
+  @Prop({ select: false })
     refreshToken:string;
 
   @Prop({ default: false })
-    isEnabled:Boolean;
+    isEnabled: boolean;
 }
 
 export type UserDocument = User & Document;

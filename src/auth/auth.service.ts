@@ -1,129 +1,74 @@
-import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { isMongoId } from 'class-validator';
 import { JwtService } from '@nestjs/jwt';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { User, UserDocument } from '../users/schemas/users.schema';
-import { AuthDto } from './dto/auth.log.dto';
-import { Payload } from './interfaces/payload.interface';
-import authConstants from './auth.constants';
-import { UsersRepository } from '../users/users.repository';
 import { CreateUserDto } from '../users/dto/create-user.dto';
+import { UsersRepository } from '../users/users.repository';
+import { AuthDto } from './dto/auth.log.dto';
+import { hashPassword, isPasswordHash, verifyPassword } from './password';
+import { jwtSecret, tokenDigest } from './session-token';
 
 @Injectable()
 export default class AuthService {
   constructor(
-    private readonly jwtService: JwtService,
-    private readonly usersRepository:UsersRepository,
-  ) { }
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    private readonly users: UsersRepository,
+  ) {}
 
-  @InjectModel(User.name) private UserModel: Model<UserDocument>;
-
-  public async create(createUserDto: CreateUserDto): Promise<User> {
-    const createdUser = new this.UserModel(createUserDto);
-    return createdUser.save();
-  }
-
-  public async verifyToken(token: string, secret: string): Promise<User | null> {
+  async create(dto: CreateUserDto) {
     try {
-      const user = (await this.jwtService.verifyAsync(token, { secret })) as User;
-
-      return user;
+      return await this.users.create(dto, await hashPassword(dto.password));
     } catch (error) {
-      return null;
+      if (error.code === 11000) throw new ConflictException('Email is already registered');
+      throw error;
     }
   }
 
-  public async log(authDto:AuthDto): Promise<{
-    accessToken:string
-    refreshToken:string,
-  }> {
-    const payload: Payload = {
-      name: authDto.name,
-      email: authDto.email,
-      password: authDto.password,
-    };
+  async signIn(dto: AuthDto) {
+    const user = await this.users.findForSignIn(dto.email, dto.name);
+    if (!user || !(await verifyPassword(dto.password, user.password))) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
 
-    const user = await this.usersRepository.validateUser(authDto);
+    if (!isPasswordHash(user.password)) {
+      await this.users.upgradePassword(user.id, user.password, await hashPassword(dto.password));
+    }
 
-    const accessToken = this.jwtService.sign(payload, {
-      expiresIn: authConstants.jwt.expirationTime.accessToken,
-      secret: authConstants.jwt.secret,
-    });
-    const refreshToken = this.jwtService.sign(payload, {
-      expiresIn: authConstants.jwt.expirationTime.refreshToken,
-      secret: authConstants.jwt.secret,
-    });
+    const tokens = this.issueTokens(user.id);
+    await this.users.setSession(user.id, tokenDigest(tokens.accessToken), tokenDigest(tokens.refreshToken));
+    return tokens;
+  }
 
-    user.accessToken = accessToken;
-    user.refreshToken = refreshToken;
-    user.isEnabled = true;
+  async refresh(token: string) {
+    const { sub, purpose } = await this.jwt
+      .verifyAsync(token, { secret: jwtSecret(this.config), algorithms: ['HS256'] })
+      .catch(() => { throw new UnauthorizedException('Invalid refresh token'); });
+    if (purpose !== 'refresh' || typeof sub !== 'string' || !isMongoId(sub)) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
 
-    await this.usersRepository.saveUser(user);
+    const tokens = this.issueTokens(sub);
+    const rotated = await this.users.rotateSession(
+      sub,
+      tokenDigest(token),
+      tokenDigest(tokens.accessToken),
+      tokenDigest(tokens.refreshToken),
+    );
+    if (!rotated) throw new UnauthorizedException('Invalid refresh token');
+    return tokens;
+  }
 
+  async signOut(userId: string, accessToken: string) {
+    await this.users.clearSession(userId, tokenDigest(accessToken));
+  }
+
+  private issueTokens(sub: string) {
+    const secret = jwtSecret(this.config);
     return {
-      accessToken,
-      refreshToken,
+      accessToken: this.jwt.sign({ sub, purpose: 'access' }, { secret, expiresIn: '15m', jwtid: randomUUID() }),
+      refreshToken: this.jwt.sign({ sub, purpose: 'refresh' }, { secret, expiresIn: '7d', jwtid: randomUUID() }),
     };
-  }
-
-  public async RefreshTokens(authDto): Promise<{
-    accessToken: string;
-    refreshToken: string;
-  }> {
-    const payload: Payload = {
-      name: authDto.name,
-      email: authDto.email,
-      password: authDto.password,
-    };
-
-    const user = await this.usersRepository.validateUser(authDto);
-
-    const check = this.verifyToken(user.accessToken, authConstants.jwt.secret);
-    if (check) {
-      const accessToken = this.jwtService.sign(payload, {
-        expiresIn: authConstants.jwt.expirationTime.accessToken,
-        secret: authConstants.jwt.secret,
-      });
-      const refreshToken = this.jwtService.sign(payload, {
-        expiresIn: authConstants.jwt.expirationTime.refreshToken,
-        secret: authConstants.jwt.secret,
-      });
-
-      user.accessToken = accessToken;
-      user.refreshToken = refreshToken;
-
-      await this.usersRepository.saveUser(user);
-
-      return {
-        accessToken,
-        refreshToken,
-      };
-    }
-  }
-
-  public async refreshAccessTocken(authDto): Promise<string> {
-    const payload: Payload = {
-      name: authDto.name,
-      email: authDto.email,
-      password: authDto.password,
-    };
-
-    const user = await this.usersRepository.validateUser(authDto);
-
-    const accessToken = this.jwtService.sign(payload, {
-      expiresIn: authConstants.jwt.expirationTime.accessToken,
-      secret: authConstants.jwt.secret,
-    });
-
-    user.accessToken = accessToken;
-
-    return accessToken;
-  }
-
-  public async authLogout(authDto): Promise<User> {
-    const user = await this.usersRepository.validateUser(authDto);
-    user.isEnabled = false;
-    await this.usersRepository.saveUser(user);
-    return user;
   }
 }

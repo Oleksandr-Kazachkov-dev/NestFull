@@ -1,77 +1,32 @@
-import {
-  Body, NotFoundException, UseGuards,
-} from '@nestjs/common';
-import { Controller, Get, Post } from '@nestjs/common/decorators';
-import {
-  ApiBearerAuth,
-  ApiNotFoundResponse, ApiOkResponse, ApiTags, getSchemaPath,
-} from '@nestjs/swagger';
-import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
+import { Body, Controller, Get, HttpCode, NotFoundException, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { IsMongoId } from 'class-validator';
 import JwtAuthGuard from '../guards/local.auth.guards';
+import { UsersService } from './users.service';
+
+class FindUserDto {
+  @ApiProperty()
+  @IsMongoId()
+  _id: string;
+}
 
 @ApiTags('Users')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard)
 @Controller()
 export class UsersController {
-  constructor(private usersService: UsersService) { }
+  constructor(private readonly users: UsersService) {}
 
-  @ApiBearerAuth()
-  @UseGuards(JwtAuthGuard)
-  @ApiOkResponse({
-    schema: {
-      type: 'object',
-      properties: {
-        data: {
-          $ref: getSchemaPath(CreateUserDto),
-        },
-      },
-    },
-    description: '200. The user successfully signed-in.',
-  })
-  @ApiNotFoundResponse({
-    schema: {
-      type: 'object',
-      example: {
-        message: 'string',
-        details: {},
-      },
-    },
-    description: '404. Not Found.',
-  })
-  @Get('/findAll')
+  @Get('findAll')
   findAll() {
-    return this.usersService.findAll();
+    return this.users.findAll();
   }
 
-  @ApiOkResponse({
-    schema: {
-      type: 'object',
-      properties: {
-        data: {
-          $ref: getSchemaPath(CreateUserDto),
-        },
-      },
-    },
-    description: '200. The user successfully found.',
-  })
-  @ApiNotFoundResponse({
-    schema: {
-      type: 'object',
-      example: {
-        message: 'string',
-        details: {},
-      },
-    },
-    description: '404. User was not found.',
-  })
-  @Post('/findById')
-  findById(@Body('_id') _id: string) {
-    const user = this.usersService.findById(_id);
-
-    if (!user) {
-      throw new NotFoundException('User was not found');
-    }
-
+  @Post('findById')
+  @HttpCode(200)
+  async findById(@Body() dto: FindUserDto) {
+    const user = await this.users.findById(dto._id);
+    if (!user) throw new NotFoundException('User was not found');
     return user;
   }
 }

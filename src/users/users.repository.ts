@@ -1,36 +1,54 @@
-import { Model } from 'mongoose';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { CreateUserDto } from './dto/create-user.dto';
 import { User, UserDocument } from './schemas/users.schema';
-import { SignInDto } from './dto/signIn.dto';
 
 @Injectable()
 export class UsersRepository {
-  @InjectModel(User.name) private UserModel: Model<UserDocument>;
+  constructor(@InjectModel(User.name) private readonly users: Model<UserDocument>) {}
 
-  async findById(_id: string): Promise<User | null> {
-    const user = await this.UserModel.findById({ _id });
-    return user;
+  async create(dto: CreateUserDto, passwordHash: string) {
+    const user = await this.users.create({ name: dto.name, email: dto.email, password: passwordHash });
+    return { _id: user._id, name: user.name, email: user.email };
   }
 
-  async findAll(): Promise<User[] | null> {
-    return this.UserModel.find().exec();
+  findById(id: string) {
+    return this.users.findById(id).select('name').lean().exec();
   }
 
-  async findOne(name: string): Promise<User | null> {
-    const user = await this.UserModel.findOne({ name });
-    return user;
+  findAll() {
+    return this.users.find().select('name').lean().exec();
   }
 
-  async validateUser(signInDto:SignInDto): Promise<User | null> {
-    const user = await this.UserModel.findOne(
-      { name: signInDto.name, email: signInDto.email, password: signInDto.password },
-      { name: 1, email: 1 },
-    );
-    return user;
+  findForSignIn(email: string, name: string) {
+    return this.users.findOne({ email, name }).select('+password').exec();
   }
 
-  async saveUser(user) {
-    await user.save();
+  upgradePassword(id: string, previousPassword: string, password: string) {
+    return this.users.updateOne({ _id: id, password: previousPassword }, { password }).exec();
+  }
+
+  hasAccessSession(id: string, accessToken: string) {
+    return this.users.exists({ _id: id, accessToken, isEnabled: true }).exec();
+  }
+
+  setSession(id: string, accessToken: string, refreshToken: string) {
+    return this.users.updateOne({ _id: id }, { accessToken, refreshToken, isEnabled: true }).exec();
+  }
+
+  async rotateSession(id: string, previousRefreshToken: string, accessToken: string, refreshToken: string) {
+    const result = await this.users.updateOne(
+      { _id: id, refreshToken: previousRefreshToken, isEnabled: true },
+      { accessToken, refreshToken },
+    ).exec();
+    return result.modifiedCount === 1;
+  }
+
+  clearSession(id: string, accessToken: string) {
+    return this.users.updateOne(
+      { _id: id, accessToken },
+      { $set: { isEnabled: false }, $unset: { accessToken: 1, refreshToken: 1 } },
+    ).exec();
   }
 }

@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
-  IsNotEmpty, IsNumber, IsString, MaxLength, MinLength,
+  IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, MaxLength, MinLength,
 } from 'class-validator';
 
 export class CreateBookDto {
@@ -14,34 +14,23 @@ export class CreateBookDto {
   @MinLength(3)
   @MaxLength(128)
   @IsString()
-  @ApiProperty({ type: String, description: 'Email of user that posted this book' })
-    email: string;
-
-  @IsNotEmpty()
-  @MinLength(3)
-  @MaxLength(128)
-  @IsString()
-  @ApiProperty({ type: String, description: 'Password of user which posted this book' })
-    password: string;
-
-  @IsNotEmpty()
-  @MinLength(3)
-  @MaxLength(128)
-  @IsString()
   @ApiProperty({ type: String, description: 'Style of the book' })
-    style: String;
+    style: string;
 
   @IsNumber()
   @ApiProperty({ type: Number, description: 'Rate of the book' })
-    rate: Number;
+    rate: number;
 
   @IsNotEmpty()
   @MinLength(3)
   @MaxLength(128)
   @IsString()
   @ApiProperty({ type: String, description: 'Name of the author' })
-    author: String;
+    author: string;
 
-  @ApiProperty({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  @ApiProperty({ type: [String], required: false })
     comments?: string[];
 }

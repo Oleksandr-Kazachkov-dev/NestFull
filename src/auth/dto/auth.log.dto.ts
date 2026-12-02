@@ -1,16 +1,25 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString } from 'class-validator';
+import { IsEmail, IsJWT, IsString, Length } from 'class-validator';
 
 export class AuthDto {
+  @ApiProperty()
   @IsString()
-  @ApiProperty({ type: String, description: 'Name of the user' })
-    name: string;
+  @Length(3, 128)
+  name: string;
 
-  @IsString()
-  @ApiProperty({ type: String, description: 'Email of the user' })
-    email: string;
+  @ApiProperty()
+  @IsEmail()
+  @Length(3, 128)
+  email: string;
 
+  @ApiProperty()
   @IsString()
-  @ApiProperty({ type: String, description: 'Password of the user' })
-    password: string;
+  @Length(8, 128)
+  password: string;
+}
+
+export class RefreshTokenDto {
+  @ApiProperty()
+  @IsJWT()
+  refreshToken: string;
 }
